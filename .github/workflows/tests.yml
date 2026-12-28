@@ -5,39 +5,27 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+  ratchet:
+    uses: OpenHCSDev/release-ops/.github/workflows/ratchet.yml@a6a335c1c71053844a4ade37d395b3c42066309f
+    with:
+      release_ops_ref: "a6a335c1c71053844a4ade37d395b3c42066309f"
+      ratchet_roots: "src"
 
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: uv sync --all-groups
-
-      - name: Run tests
-        run: uv run pytest tests/
-
-      - name: Upload snapshot report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: snapshot_report_textual
-          path: snapshot_report.html
-          overwrite: true
+  matrix:
+    uses: OpenHCSDev/release-ops/.github/workflows/pytest-matrix.yml@a6a335c1c71053844a4ade37d395b3c42066309f
+    with:
+      release_ops_ref: "a6a335c1c71053844a4ade37d395b3c42066309f"
+      linux_python_versions: '["3.11", "3.12", "3.13", "3.14"]'
+      cross_os_python_version: "3.12"
+      use_uv: true
+      pytest_args: "tests/"
