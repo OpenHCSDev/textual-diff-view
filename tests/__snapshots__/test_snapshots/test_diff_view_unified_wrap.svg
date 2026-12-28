@@ -35,7 +35,7 @@
     .terminal-r1 { fill: #ffffff }
 .terminal-r2 { fill: #b5b6ba }
 .terminal-r3 { fill: #8bfba7;font-weight: bold }
-.terminal-r4 { fill: #c5c8c6 }
+.terminal-r4 { fill: #d9d9d9 }
 .terminal-r5 { fill: #282a36 }
 .terminal-r6 { fill: #ff8e8e;font-weight: bold }
 .terminal-r7 { fill: #51535b }
@@ -134,7 +134,7 @@
             </clipPath>
     </defs>
 
-    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="260" height="633.6" rx="8"/><text class="terminal-title" fill="#c5c8c6" text-anchor="middle" x="130" y="27">DiffApp</text>
+    <rect fill="#0c0c0c" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="260" height="633.6" rx="8"/><text class="terminal-title" fill="#d9d9d9" text-anchor="middle" x="130" y="27">DiffApp</text>
             <g transform="translate(26,22)">
             <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
