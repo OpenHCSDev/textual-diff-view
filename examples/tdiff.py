@@ -1,5 +1,5 @@
 from textual.app import App, ComposeResult
-from textual import containers
+from textual import containers, events, on
 from textual.reactive import var
 from textual import widgets
 
@@ -28,6 +28,7 @@ class DiffApp(App):
         yield containers.VerticalScroll(id="diff-container")
         yield widgets.Footer()
 
+    @on(events.Mount)
     async def on_mount(self) -> None:
         try:
             diff_view = await DiffView.load(
@@ -41,7 +42,7 @@ class DiffApp(App):
             self.notify(str(error), title="Failed to load code", severity="error")
         else:
             diff_view.data_bind(DiffApp.split, DiffApp.annotations, DiffApp.wrap)
-            await self.query_one("#diff-container").mount(diff_view)
+            await self.query_one(containers.VerticalScroll).mount(diff_view)
 
 
 if __name__ == "__main__":

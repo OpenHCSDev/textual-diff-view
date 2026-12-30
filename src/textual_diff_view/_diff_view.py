@@ -18,7 +18,32 @@ from textual.geometry import Region, Size
 from textual import highlight
 from textual import events
 
-from textual.css.styles import RulesMap
+from textual import on
+from textual.color import TRANSPARENT
+from textual.engine import (
+    BOLD_STYLE,
+    DIM_STYLE,
+    EMPTY_MATERIAL,
+    FILL,
+    AutoHeight,
+    AutoWidth,
+    BoldText,
+    BorderSpec,
+    FillWidth,
+    Material,
+    ScalarOffset,
+)
+from textual.text_format import TextFormat
+from ui_theme.colour import TerminalOwnedPalette
+from ui_theme.scheme import (
+    ErrorColour,
+    ForegroundColour,
+    PrimaryColour,
+    SuccessColour,
+    ErrorColour,
+    PrimaryColour,
+    SuccessColour,
+)
 from textual.selection import Selection
 from textual.strip import Strip
 from textual.style import Style
@@ -39,23 +64,37 @@ class LoadError(Exception):
     """Raised when DiffView.load fails in loading code."""
 
 
-class Ellipsis(Static):
+class Ellipsis(FillWidth, BoldText, Static):
     """A non selectable Static for the ellipsis."""
 
+    hull_line_align = "center"
+    hull_placement_offset = ScalarOffset.from_offset((-1, 0))
+    material = Material(ink=PrimaryColour)
     ALLOW_SELECT = False
 
 
-class DiffScrollContainer(containers.HorizontalGroup):
-    """A horizontally scrolling container, that also scrolls is sibling."""
+class _DiffTitle(Static):
+    """Diff header with subtle bottom dashed rule."""
 
+    material = Material(
+        border=BorderSpec(edge="", right_edge="", bottom_edge="dashed", bottom_colour=ForegroundColour, left_edge=""),
+    )
+
+
+class _DiffGroup(containers.HorizontalGroup):
+    """Horizontal diff hunk row container."""
+
+    material = Material(surface=ForegroundColour, surface_alpha=0.04)
+
+
+class DiffScrollContainer(containers.HorizontalGroup):
+    """A horizontally scrolling container, that also scrolls its sibling."""
+
+    hull_overflow_x = "scroll"
+    hull_overflow_y = "hidden"
+    vertical_scrollbar_size = 0
+    horizontal_scrollbar_size = 0
     scroll_link: var[Widget | None] = var(None)
-    DEFAULT_CSS = """
-    DiffScrollContainer {
-        overflow: scroll hidden;
-        scrollbar-size: 0 0;
-        height: auto;        
-    }
-    """
 
     def watch_scroll_x(self, old_value: float, new_value: float) -> None:
         super().watch_scroll_x(old_value, new_value)
@@ -117,15 +156,15 @@ class LineContent(Visual):
             strips.append(Strip(segments, line.cell_length))
         return strips
 
-    def get_optimal_width(self, rules: RulesMap, container_width: int) -> int:
+    def get_optimal_width(self, rules: TextFormat, container_width: int) -> int:
         if self._width is not None:
             return self._width
         return max(line.cell_length for line in self.code_lines if line is not None)
 
-    def get_minimal_width(self, rules: RulesMap) -> int:
+    def get_minimal_width(self, rules: TextFormat) -> int:
         return 1
 
-    def get_height(self, rules: RulesMap, width: int) -> int:
+    def get_height(self, rules: TextFormat, width: int) -> int:
         return len(self.line_styles)
 
 
@@ -235,13 +274,13 @@ class FoldedLineContent(Visual):
             )
         return strips
 
-    def get_optimal_width(self, rules: RulesMap, container_width: int) -> int:
+    def get_optimal_width(self, rules: TextFormat, container_width: int) -> int:
         return container_width
 
-    def get_minimal_width(self, rules: RulesMap) -> int:
+    def get_minimal_width(self, rules: TextFormat) -> int:
         return 1
 
-    def get_height(self, rules: RulesMap, width: int) -> int:
+    def get_height(self, rules: TextFormat, width: int) -> int:
         height = 0
         for annotate, code_length in zip(self.annotations, self.code_lengths):
             fold_width = max(1, width - annotate.cell_length)
@@ -249,15 +288,9 @@ class FoldedLineContent(Visual):
         return height
 
 
-class LineAnnotations(Widget):
+class LineAnnotations(AutoWidth, AutoHeight, Widget):
     """A vertical strip next to the code, containing line numbers or symbols."""
 
-    DEFAULT_CSS = """
-    LineAnnotations {
-        width: auto;
-        height: auto;                
-    }
-    """
     numbers: reactive[list[Content]] = reactive(list, layout=True)
 
     def __init__(
@@ -266,9 +299,8 @@ class LineAnnotations(Widget):
         *,
         name: str | None = None,
         id: str | None = None,
-        classes: str | None = None,
     ):
-        super().__init__(name=name, id=id, classes=classes)
+        super().__init__(name=name, id=id)
         self.numbers = list(numbers)
 
     @property
@@ -303,16 +335,10 @@ class LineAnnotations(Widget):
         return strip
 
 
-class DiffCode(Static):
+class DiffCode(AutoWidth, Static):
     """Container for the code."""
 
-    DEFAULT_CSS = """
-    DiffCode {
-        width: auto;        
-        height: auto;
-        min-width: 1fr;
-    }
-    """
+    hull_min_width = FILL
     ALLOW_SELECT = True
 
     def get_selection(self, selection: Selection) -> tuple[str, str] | None:
@@ -350,214 +376,34 @@ def fill_lists(list_a: list[T], list_b: list[T], fill_value: T) -> None:
 class DiffView(containers.VerticalGroup):
     """A formatted diff in unified or split format."""
 
-    COMPONENT_CLASSES = {
-        "diff-view--inline-added",
-        "diff-view--inline-removed",
-        "diff-view--number-added",
-        "diff-view--number-removed",
-        "diff-view--number-unmodified",
-        "diff-view--annotation-added",
-        "diff-view--annotation-removed",
-        "diff-view--annotation-unmodified",
-        "diff-view--annotation-hatch",
-        "diff-view--line-added",
-        "diff-view--line-removed",
-        "diff-view--line-unmodified",
-        "diff-view--line-hatch",
-        "diff-view--edge-added",
-        "diff-view--edge-removed",
-        "diff-view--edge-unmodified",
+    part_materials = {
+        "diff-view--inline-added": Material(surface=SuccessColour, surface_alpha=0.30, ink=TRANSPARENT),
+        "diff-view--inline-removed": Material(surface=ErrorColour, surface_alpha=0.30, ink=TRANSPARENT),
+        "diff-view--number-added": Material(surface=SuccessColour, surface_alpha=0.20, ink=SuccessColour, ink_alpha=0.80),
+        "diff-view--number-removed": Material(surface=ErrorColour, surface_alpha=0.20, ink=ErrorColour, ink_alpha=0.80),
+        "diff-view--number-unmodified": Material(surface=ForegroundColour, surface_alpha=0.03, ink=ForegroundColour, ink_alpha=0.30),
+        "diff-view--annotation-added": Material(ink=SuccessColour, ink_alpha=0.95),
+        "diff-view--annotation-removed": Material(ink=ErrorColour, ink_alpha=0.95),
+        "diff-view--annotation-unmodified": EMPTY_MATERIAL,
+        "diff-view--annotation-hatch": Material(ink=ForegroundColour, ink_alpha=0.15),
+        "diff-view--line-added": Material(surface=SuccessColour, surface_alpha=0.10),
+        "diff-view--line-removed": Material(surface=ErrorColour, surface_alpha=0.10),
+        "diff-view--line-unmodified": EMPTY_MATERIAL,
+        "diff-view--line-hatch": Material(ink=ForegroundColour, emphasis=DIM_STYLE),
+        "diff-view--edge-added": Material(surface=SuccessColour, surface_alpha=0.20, ink=SuccessColour, ink_alpha=0.30),
+        "diff-view--edge-removed": Material(surface=ErrorColour, surface_alpha=0.20, ink=ErrorColour, ink_alpha=0.30),
+        "diff-view--edge-unmodified": Material(surface=ForegroundColour, surface_alpha=0.03, ink=ForegroundColour, ink_alpha=0.10),
     }
 
     path_original: reactive[str] = reactive("")
-    """Path for the original code."""
     path_modified: reactive[str] = reactive("")
-    """Path for the modified code."""
     code_original: reactive[str] = reactive("")
-    """The original code."""
     code_modified: reactive[str] = reactive("")
-    """The modified code."""
 
     split: reactive[bool] = reactive(True, recompose=True)
-    """Enable split view?"""
     annotations: reactive[bool] = reactive(False, recompose=True)
-    """Show annotations?"""
     auto_split: var[bool] = var(False)
-    """Automaticallly enable split view if there is enough space?"""
     wrap: reactive[bool] = reactive(False, recompose=True)
-    """Wrap long lines (rather than horizontal scroll)."""
-
-    DEFAULT_CSS = """
-    DiffView {
-        width: 1fr;
-        height: auto;
-        .diff-group {
-            height: auto;
-            background: $foreground 4%;            
-        }                
-        .annotations { width: 1; }
-        &.-with-annotations {
-            .annotations { width: auto; }
-        }
-        .title {            
-            border-bottom: dashed $foreground 20%;
-        }
-        Ellipsis {
-            text-align: center;
-            width: 1fr;
-            color: $text-primary;
-            text-style:bold;
-            offset-x: -1;
-        }
-
-        & > .diff-view--inline-added { 
-            background: $success 30%;
-            color: transparent;
-        }
-
-        & > .diff-view--inline-removed {
-            background: $error 30%;
-            color: transparent;
-        }
-
-        & > .diff-view--number-added {
-            color: $text-success 80%;
-            background: $success 20%;
-        }
-        & > .diff-view--number-removed {
-            color: $text-error 80%;
-            background: $error 20%;            
-
-        }
-        & > .diff-view--number-unmodified {
-            color: $foreground 30%;
-            background: $foreground 3%;
-        }
-
-        & > .diff-view--annotation-added {
-            color: $text-success 95%;            
-        }
-        & > .diff-view--annotation-removed {
-            color: $text-error 95%;
-        }
-        & > .diff-view--annotation-unmodified {
-        
-        }
-        & > .diff-view--annotation-hatch {
-            color: $foreground 15%;
-        
-        }
-        
-        & > .diff-view--line-added {
-            background: $success 10%;
-        }
-
-        & > .diff-view--line-removed {
-            background: $error 10%;
-        }   
-
-        & > .diff-view--line-unmodified {
-        }
-
-        & > .diff-view--line-hatch {
-            
-        }
-
-        & > .diff-view--edge-added {
-            color: $text-success 30%;
-            background: $success 20%;
-        }
-
-        & > .diff-view--edge-removed {
-            color: $text-error 30%;
-            background: $error 20%;
-        }
-
-        & > .diff-view--edge-unmodified {
-            color: $foreground 10%;
-            background: $foreground 3%;
-        }
-
-    }
-    DiffView:ansi {
-        .title {            
-            border-bottom: dashed $ansi-foreground;
-        }
-        & > .diff-view--inline-added {  
-            background: ansi_default;           
-            
-        }
-
-        & > .diff-view--inline-removed {            
-            background: ansi_default;           
-            
-        }
-        & > .diff-view--number-added {
-            color: ansi_green;
-            background: ansi_default;
-            text-style: bold;
-        }
-        & > .diff-view--number-removed {
-            color: ansi_red;
-            background: ansi_default;
-            text-style: bold;
-        }
-        & > .diff-view--number-unmodified {
-            color: $ansi-foreground;
-            text-style: dim;
-            background: ansi_default;
-        }
-
-        & > .diff-view--annotation-added {
-            color: ansi_green;
-            background: ansi_default;
-        }
-        & > .diff-view--annotation-removed {
-            color: ansi_red;
-            background: ansi_default;
-        }
-        & > .diff-view--annotation-unmodified {
-            background: ansi_default;
-        }
-        & > .diff-view--annotation-hatch {
-            color: $ansi-foreground;            
-            text-style: dim;
-        }
-
-        & > .diff-view--line-added {
-            background: ansi_default;            
-        }
-
-        & > .diff-view--line-removed {
-            background: ansi_default;
-        }   
-
-        & > .diff-view--line-unmodified {
-            background: ansi_default;
-        }
-
-        & > .diff-view--line-hatch {
-            color: $ansi-foreground;            
-            text-style: dim;
-        }
-
-        & > .diff-view--edge-added {
-            color: ansi_green;
-            background: ansi_default;
-        }
-
-        & > .diff-view--edge-removed {
-            color: ansi_red;
-            background: ansi_default;
-        }
-
-        & > .diff-view--edge-unmodified {
-            color: $ansi-foreground;
-            text-style: dim;
-            background: ansi_default;
-        }
-    }
-    """
 
     @property
     def number_styles(self) -> Mapping[str, Style]:
@@ -596,7 +442,6 @@ class DiffView(containers.VerticalGroup):
         wrap: bool = False,
         name: str | None = None,
         id: str | None = None,
-        classes: str | None = None,
     ):
         """Initialize diff view.
 
@@ -613,7 +458,7 @@ class DiffView(containers.VerticalGroup):
             id: Textual CSS id.
             classes: Textual CSS classes.
         """
-        super().__init__(name=name, id=id, classes=classes)
+        super().__init__(name=name, id=id)
         self.set_reactive(DiffView.path_original, path_original)
         self.set_reactive(DiffView.path_modified, path_modified)
         self.set_reactive(DiffView.code_original, code_original.expandtabs())
@@ -644,7 +489,6 @@ class DiffView(containers.VerticalGroup):
         wrap: bool = False,
         name: str | None = None,
         id: str | None = None,
-        classes: str | None = None,
     ) -> DiffView:
         """Load two files from disk.
 
@@ -698,7 +542,6 @@ class DiffView(containers.VerticalGroup):
             wrap=wrap,
             name=name,
             id=id,
-            classes=classes,
         )
         await diff_view.prepare()
         return diff_view
@@ -858,8 +701,9 @@ class DiffView(containers.VerticalGroup):
             text_lines_a = self.code_original.splitlines()
             text_lines_b = self.code_modified.splitlines()
 
-            ansi = getattr(self.app.current_theme, "ansi", False)
-            dark = self.app.current_theme.dark
+            scheme = self.app.colour_scheme
+            ansi = isinstance(scheme.terminal, TerminalOwnedPalette)
+            dark = scheme.dark
 
             code_a = self.highlight(
                 "\n".join(text_lines_a),
@@ -919,7 +763,7 @@ class DiffView(containers.VerticalGroup):
 
     def compose(self) -> ComposeResult:
         """Compose either split or unified view."""
-        yield Static(self.get_title(), classes="title")
+        yield _DiffTitle(self.get_title())
         if self.split:
             yield from self.compose_split()
         else:
@@ -941,13 +785,14 @@ class DiffView(containers.VerticalGroup):
             split_width += 3 * 2 if self.annotations else 2
             self.split = width >= split_width
 
+    @on(events.Resize)
     async def on_resize(self, event: events.Resize) -> None:
         # Resize supplies the width committed by native layout. Querying size
         # during Mount forces a full scene arrangement while its tree is still
         # attaching; the initial layout already delivers this same Resize.
         self._check_auto_split(
             Region(0, 0, event.size.width, event.size.height)
-            .shrink(self.styles.gutter).width
+            .shrink(self.geometry.box_gutter).width
         )
 
     def compose_unified(self) -> ComposeResult:
@@ -999,7 +844,7 @@ class DiffView(containers.VerticalGroup):
                 for line_no in (line_numbers_a + line_numbers_b)
             )
 
-            with containers.HorizontalGroup(classes="diff-group"):
+            with _DiffGroup():
                 yield LineAnnotations(
                     [
                         (
@@ -1145,7 +990,7 @@ class DiffView(containers.VerticalGroup):
                 for line_no in (line_numbers_a + line_numbers_b)
             )
 
-            with containers.HorizontalGroup(classes="diff-group"):
+            with _DiffGroup():
                 annotations: list[list[Content]] = []
 
                 for line_no_a, line_no_b, annotation in zip(
@@ -1309,7 +1154,7 @@ class DiffView(containers.VerticalGroup):
                     .stylize(EDGE_STYLES[annotation], 0, 1)
                 )
 
-            with containers.HorizontalGroup(classes="diff-group"):
+            with _DiffGroup():
                 # Before line numbers
                 yield LineAnnotations(
                     starmap(format_number, zip(line_numbers_a, annotations_a))
@@ -1481,7 +1326,7 @@ class DiffView(containers.VerticalGroup):
                 for line_a, line_b in zip(code_lines_a, code_lines_b)
             ]
 
-            with containers.HorizontalGroup(classes="diff-group"):
+            with _DiffGroup():
                 annotations = [
                     Content.assemble(
                         format_number(line_number, annotation),
