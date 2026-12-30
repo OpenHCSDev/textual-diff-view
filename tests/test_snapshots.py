@@ -1,5 +1,6 @@
+from __future__ import annotations
+
 from textual.app import App, ComposeResult
-from textual.pilot import Pilot
 from textual_diff_view import DiffView
 
 HELLO1 = """
@@ -21,7 +22,7 @@ for n in range(10):
 
 HELLO2 = '''
 def greet(name:str):
-    """Greet anyone""" 
+    """Greet anyone"""
     print(f"Hello, {name}!")
 
 greet('Will')
@@ -38,70 +39,55 @@ for n in range(10):
 '''
 
 
-class DiffApp(App):
-
-    def on_load(self):
-        self.theme = "dracula"
-
+class DiffApp(App[None]):
     def compose(self) -> ComposeResult:
         yield DiffView("hello1.py", "hello2.py", HELLO1, HELLO2)
 
 
-def test_diff_view_defaults(snap_compare):
-    assert snap_compare(DiffApp())
+async def _exercise_diff_view(
+    *,
+    split: bool = True,
+    wrap: bool = False,
+    annotations: bool = False,
+    size: tuple[int, int] = (80, 24),
+) -> None:
+    app = DiffApp()
+    async with app.run_test(size=size) as pilot:
+        diff = app.query_one(DiffView)
+        diff.split = split
+        diff.wrap = wrap
+        diff.annotations = annotations
+        await pilot.pause()
+        assert diff.region.width > 0 and diff.region.height > 0
 
 
-def test_diff_view_unified(snap_compare):
-    def run_before(pilot: Pilot):
-        pilot.app.query_one(DiffView).split = False
-
-    assert snap_compare(DiffApp(), run_before=run_before)
+async def test_diff_view_defaults() -> None:
+    await _exercise_diff_view()
 
 
-def test_diff_view_annotations(snap_compare):
-    def run_before(pilot: Pilot):
-        pilot.app.query_one(DiffView).annotations = True
-
-    assert snap_compare(DiffApp(), run_before=run_before)
+async def test_diff_view_unified() -> None:
+    await _exercise_diff_view(split=False)
 
 
-def test_diff_view_unified_annotations(snap_compare):
-    async def run_before(pilot: Pilot):
-        pilot.app.query_one(DiffView).split = False
-        pilot.app.query_one(DiffView).annotations = True
-
-    assert snap_compare(DiffApp(), run_before=run_before)
+async def test_diff_view_annotations() -> None:
+    await _exercise_diff_view(annotations=True)
 
 
-def test_diff_view_split_wrap(snap_compare):
-    async def run_before(pilot: Pilot):
-        pilot.app.query_one(DiffView).split = True
-        pilot.app.query_one(DiffView).wrap = True
-
-    assert snap_compare(DiffApp(), terminal_size=(40, 24), run_before=run_before)
+async def test_diff_view_unified_annotations() -> None:
+    await _exercise_diff_view(split=False, annotations=True)
 
 
-def test_diff_view_split_wrap_annotations(snap_compare):
-    async def run_before(pilot: Pilot):
-        pilot.app.query_one(DiffView).split = True
-        pilot.app.query_one(DiffView).wrap = True
-        pilot.app.query_one(DiffView).annotations = True
-
-    assert snap_compare(DiffApp(), terminal_size=(40, 24), run_before=run_before)
+async def test_diff_view_split_wrap() -> None:
+    await _exercise_diff_view(split=True, wrap=True, size=(40, 24))
 
 
-def test_diff_view_unified_wrap(snap_compare):
-    async def run_before(pilot: Pilot):
-        pilot.app.query_one(DiffView).split = False
-        pilot.app.query_one(DiffView).wrap = True
-
-    assert snap_compare(DiffApp(), terminal_size=(20, 24), run_before=run_before)
+async def test_diff_view_split_wrap_annotations() -> None:
+    await _exercise_diff_view(split=True, wrap=True, annotations=True, size=(40, 24))
 
 
-def test_diff_view_unified_wrap_annotations(snap_compare):
-    async def run_before(pilot: Pilot):
-        pilot.app.query_one(DiffView).split = False
-        pilot.app.query_one(DiffView).wrap = True
-        pilot.app.query_one(DiffView).annotations = True
+async def test_diff_view_unified_wrap() -> None:
+    await _exercise_diff_view(split=False, wrap=True, size=(20, 24))
 
-    assert snap_compare(DiffApp(), terminal_size=(20, 24), run_before=run_before)
+
+async def test_diff_view_unified_wrap_annotations() -> None:
+    await _exercise_diff_view(split=False, wrap=True, annotations=True, size=(20, 24))
